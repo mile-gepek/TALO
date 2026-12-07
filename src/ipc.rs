@@ -84,15 +84,8 @@ pub fn claim_or_forward(socket_path: PathBuf, command: Option<CliCommand>) -> io
     }
 }
 
-fn spawn_socket_watcher(
-    listener: LocalSocketListener,
-    initial_command: Option<CliCommand>,
-) -> UnboundedReceiver<CliCommand> {
+fn spawn_socket_watcher(listener: LocalSocketListener) -> UnboundedReceiver<CliCommand> {
     let (ipc_command_tx, ipc_command_rx) = tokio::sync::mpsc::unbounded_channel();
-
-    if let Some(initial_command) = initial_command {
-        _ = ipc_command_tx.send(initial_command);
-    }
 
     std::thread::spawn(move || {
         let mut buffer = String::with_capacity(128);
@@ -135,14 +128,9 @@ pub struct IpcService {
 impl EventEmitter<CliCommand> for IpcService {}
 
 impl IpcService {
-    pub fn start_with_listener(
-        listener: LocalSocketListener,
-        initial_command: Option<CliCommand>,
-        cx: &mut App,
-    ) -> Entity<Self> {
-        let mut ipc_command_rx = spawn_socket_watcher(listener, initial_command);
+    pub fn start_with_listener(listener: LocalSocketListener, cx: &mut App) -> Entity<Self> {
+        let mut ipc_command_rx = spawn_socket_watcher(listener);
 
-        
         cx.new(|cx| {
             let task = cx.spawn(async move |ipc_service, cx| {
                 while let Some(ipc_command) = ipc_command_rx.recv().await {

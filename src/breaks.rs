@@ -1,4 +1,7 @@
-use std::time::{Duration, Instant};
+use std::{
+    cmp::Ordering,
+    time::{Duration, Instant},
+};
 
 use clap::ValueEnum;
 
@@ -15,6 +18,7 @@ use crate::{
     BreakServiceCommand,
     config::{AfterResumeBehavior, BreakConfig},
     tray::TrayMessage,
+    winwatch::WatcherAction,
 };
 
 struct BreakView {
@@ -261,8 +265,30 @@ impl BreakKind {
     }
 }
 
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum ActiveStateChangeSource {
+    User,
+    Winwatch,
+}
+
+impl ActiveStateChangeSource {
+    fn as_integer(&self) -> u8 {
+        match self {
+            Self::Winwatch => 0,
+            Self::User => 1,
+        }
+    }
+}
+
+impl PartialOrd for ActiveStateChangeSource {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        self.as_integer().partial_cmp(&other.as_integer())
+    }
+}
+
+#[derive(PartialEq, Eq)]
 enum ActiveState {
-    Paused(Instant),
+    Paused(Instant, ActiveStateChangeSource),
     Running,
 }
 
@@ -271,7 +297,7 @@ impl ActiveState {
         if running {
             Self::Running
         } else {
-            Self::Paused(Instant::now())
+            Self::Paused(Instant::now(), ActiveStateChangeSource::User)
         }
     }
 
@@ -285,6 +311,7 @@ enum BreakServiceEvent {
     Command(BreakServiceCommand),
     ConfigChange(BreakConfig),
     WindowClosed(WindowId),
+    WinwatchAction(WatcherAction),
 }
 
 /// Side-effects of the break system.
@@ -315,9 +342,17 @@ impl BreakServiceState {
         match event {
             BreakServiceEvent::Command(command) => match command {
                 BreakServiceCommand::Pause => {
-                    return Some(Effect::TrayMessage(self.pause().into_iter().collect()));
+                    return Some(Effect::TrayMessage(
+                        self.pause(ActiveStateChangeSource::User)
+                            .into_iter()
+                            .collect(),
+                    ));
                 }
-                BreakServiceCommand::Resume => return Some(Effect::TrayMessage(self.resume())),
+                BreakServiceCommand::Resume => {
+                    return Some(Effect::TrayMessage(
+                        self.resume(ActiveStateChangeSource::User),
+                    ));
+                }
                 BreakServiceCommand::RunBreak { break_type } => {
                     return Some(Effect::OpenBreak(break_type));
                 }
@@ -330,26 +365,50 @@ impl BreakServiceState {
             BreakServiceEvent::ConfigChange(config) => {
                 self.change_config(config);
             }
+            BreakServiceEvent::WinwatchAction(action) => {
+                let state_change_source = ActiveStateChangeSource::Winwatch;
+
+                return match action {
+                    WatcherAction::Pause => Some(Effect::TrayMessage(
+                        self.pause(state_change_source).into_iter().collect(),
+                    )),
+                    WatcherAction::Resume => {
+                        Some(Effect::TrayMessage(self.resume(state_change_source)))
+                    }
+                };
+            }
         }
         None
     }
 
-    fn pause(&mut self) -> Option<TrayMessage> {
-        if matches!(self.active_state, ActiveState::Paused(..)) {
+    fn pause(&mut self, source: ActiveStateChangeSource) -> Option<TrayMessage> {
+        if let ActiveState::Paused(_, old_pause_source) = &self.active_state
+            && source <= *old_pause_source
+        {
             return None;
         }
-        tracing::debug!("Pausing");
-        self.active_state = ActiveState::Paused(Instant::now());
+
+        tracing::debug!("Pausing (source: {source:?})");
+        self.active_state = ActiveState::Paused(Instant::now(), source);
         Some(TrayMessage::Paused)
     }
 
-    fn resume(&mut self) -> Vec<TrayMessage> {
-        let mut messages = Vec::with_capacity(2);
-        let ActiveState::Paused(paused_at) = self.active_state else {
-            return messages;
+    fn resume(&mut self, resume_source: ActiveStateChangeSource) -> Vec<TrayMessage> {
+        let paused_at = if let ActiveState::Paused(paused_at, pause_source) = self.active_state {
+            if pause_source > resume_source {
+                return vec![];
+            } else {
+                paused_at
+            }
+        } else {
+            return vec![];
         };
-        tracing::debug!("Resuming");
+
+        tracing::debug!("Resuming (source: {resume_source:?})");
         self.active_state = ActiveState::Running;
+
+        let mut messages = Vec::with_capacity(2);
+
         messages.push(TrayMessage::Resumed);
         let Some(BreakKind::Scheduled(scheduled_break)) = self.break_state.as_ref() else {
             messages.extend(self.schedule_new());
@@ -515,6 +574,11 @@ impl BreakService {
 
     pub fn change_config(&self, config: BreakConfig) {
         let event = BreakServiceEvent::ConfigChange(config);
+        _ = self.event_sender.send(event);
+    }
+
+    pub fn winwatch_action(&self, winwatch_action: WatcherAction) {
+        let event = BreakServiceEvent::WinwatchAction(winwatch_action);
         _ = self.event_sender.send(event);
     }
 }

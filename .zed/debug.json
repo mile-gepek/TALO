@@ -20,4 +20,15 @@
     "args": ["pause"],
     "cwd": "$ZED_WORKTREE_ROOT",
   },
+  {
+    "label": "Debug settings",
+    "adapter": "CodeLLDB",
+    "request": "launch",
+    "cargo": {
+      "args": ["build", "--bin", "talo"],
+    },
+    "program": "$ZED_WORKTREE_ROOT/target/debug/talo",
+    "args": ["settings"],
+    "cwd": "$ZED_WORKTREE_ROOT",
+  },
 ]

@@ -4273,6 +4273,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 
 [[package]]
+name = "niri-ipc"
+version = "26.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6a4adbddf4037ce047854d36a60b5bf80a7990b8db2f0a0b9ede7534b0bae09a"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "no_std_io2"
 version = "0.9.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6268,6 +6278,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "serde_regex"
+version = "1.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bafc8d0c5330cecff10f16b459b479fd9acaa5b4acd7167301414e21b0057012"
+dependencies = [
+ "regex",
+ "serde",
+]
+
+[[package]]
 name = "serde_repr"
 version = "0.1.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6767,23 +6787,27 @@ name = "talo"
 version = "0.1.0"
 dependencies = [
  "arc-swap",
+ "async-channel",
  "chrono",
  "clap",
  "dirs 7.0.0",
+ "futures",
+ "futures-core",
  "gpui-component",
  "gpui-kit",
  "gtk",
  "interprocess",
+ "niri-ipc",
  "regex",
  "serde",
  "serde_json",
+ "serde_regex",
  "thiserror 2.0.21",
  "tokio",
  "toml 1.2.2+spec-1.1.0",
  "tracing",
  "tracing-subscriber",
  "tray-icon",
- "triple_buffer",
 ]
 
 [[package]]
@@ -7283,15 +7307,6 @@ dependencies = [
  "arc-swap",
  "serde",
  "stable_deref_trait",
-]
-
-[[package]]
-name = "triple_buffer"
-version = "9.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5ebd806b3ef7a896384cf1e718e7c010e49a80394df74f94a67f6a3037a5749c"
-dependencies = [
- "crossbeam-utils",
 ]
 
 [[package]]

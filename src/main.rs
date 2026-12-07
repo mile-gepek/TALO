@@ -13,6 +13,7 @@ use crate::{
     ipc::{IpcRole, IpcService, claim_or_forward, default_socket_path},
     settings::SettingsGlobal,
     tray::TrayService,
+    winwatch::service::WinwatchService,
 };
 
 mod breaks;
@@ -21,6 +22,7 @@ mod config;
 mod ipc;
 mod settings;
 mod tray;
+mod winwatch;
 
 #[derive(Copy, Clone, Parser, Debug)]
 #[command(version, about)]
@@ -74,6 +76,7 @@ struct TaloInner {
     _ipc_service: Entity<IpcService>,
     _tray_service: Entity<TrayService>,
     config_service: Entity<ConfigService>,
+    _winwatch_service: Entity<WinwatchService>,
 }
 
 impl TaloInner {
@@ -137,9 +140,12 @@ fn main() {
             cx.set_global(settings_global);
 
             let break_service = BreakService::start(run_on_startup, config.breaks, cx);
-            let ipc_service = IpcService::start_with_listener(listener, args.command, cx);
+            let ipc_service = IpcService::start_with_listener(listener, cx);
             let tray_service = TrayService::start(run_on_startup, cx);
             let config_service = cx.new(|_| ConfigService);
+            let winwatch_service = WinwatchService::start(config.winwatch.clone(), cx)
+                .inspect_err(|err| tracing::error!("Error setting up winwatch service: {err}"))
+                .unwrap_or(WinwatchService::start_disabled(config.winwatch, cx));
 
             break_service.update(cx, |_, cx| {
                 cx.subscribe(
@@ -151,6 +157,14 @@ fn main() {
                         }
                     },
                 )
+                .detach();
+            });
+
+            break_service.update(cx, |_, cx| {
+                cx.subscribe(&winwatch_service, |break_service, _, winwatch_action, _| {
+                    // tracing::debug!("Got winwatch action: {winwatch_action:?}")
+                    break_service.winwatch_action(*winwatch_action);
+                })
                 .detach();
             });
 
@@ -169,6 +183,21 @@ fn main() {
             })
             .detach();
 
+            winwatch_service.update(cx, |_, cx| {
+                cx.subscribe(&config_service, |winwatch_service, _, config_event, cx| {
+                    match config_event {
+                        config::ConfigEvent::Changed(new_config) => {
+                            if let Err(err) =
+                                winwatch_service.restart(new_config.as_ref().winwatch.clone(), cx)
+                            {
+                                tracing::debug!("Error restarting winwatch service: {err}");
+                            }
+                        }
+                    };
+                })
+                .detach();
+            });
+
             let talo = cx.new(|cx| {
                 cx.subscribe(&ipc_service, |talo: &mut TaloInner, _, command, cx| {
                     talo.handle_command(*command, cx)
@@ -180,12 +209,19 @@ fn main() {
                 })
                 .detach();
 
-                TaloInner {
+                let mut inner = TaloInner {
                     break_service,
                     _ipc_service: ipc_service,
                     _tray_service: tray_service,
                     config_service,
+                    _winwatch_service: winwatch_service,
+                };
+
+                if let Some(initial_command) = args.command {
+                    inner.handle_command(initial_command, cx);
                 }
+
+                inner
             });
 
             cx.set_global(Talo { _inner: talo });

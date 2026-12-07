@@ -11,6 +11,8 @@ use thiserror::Error;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use crate::winwatch::config::WindowWatcherSettings;
+
 fn duration_as_seconds<S: Serializer>(
     duration: &Duration,
     serializer: S,
@@ -117,11 +119,16 @@ pub enum ConfigError {
     NoConfigDir,
 }
 
-#[derive(Copy, Clone, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct Config {
     #[serde(alias = "breaks")]
     pub breaks: BreakConfig,
+    #[serde(
+        alias = "window-watcher",
+        default = "WindowWatcherSettings::mock_settings"
+    )]
+    pub winwatch: WindowWatcherSettings,
 }
 
 impl Config {
@@ -150,22 +157,24 @@ impl Config {
             fs::create_dir_all(parent)?;
         }
         fs::write(path, toml::to_string_pretty(self)?)?;
+        tracing::info!("Config saved");
         Ok(())
     }
 
-    pub fn reload() -> Result<Self, ConfigError> {
+    pub fn reload() -> Result<(), ConfigError> {
         let config = Self::read()?;
         CONFIG.store(Arc::new(config));
-        Ok(config)
+        Ok(())
     }
 }
 
 fn update(mutate: impl FnOnce(&mut Config)) -> Result<Arc<Config>, ConfigError> {
-    let current = *CONFIG.load_full();
-    let mut next = current;
+    let current = CONFIG.load_full();
+    let current = current.as_ref();
+    let mut next = current.clone();
     mutate(&mut next);
 
-    if next != current {
+    if next != *current {
         next.save()?;
         CONFIG.store(Arc::new(next));
     }
@@ -182,7 +191,8 @@ static CONFIG: LazyLock<ArcSwap<Config>> = LazyLock::new(|| {
 });
 
 pub fn load_config_or_default() -> Config {
-    *CONFIG.load_full()
+    let config = CONFIG.load_full();
+    config.as_ref().clone()
 }
 
 pub enum ConfigEvent {
@@ -200,7 +210,9 @@ impl ConfigService {
         mutate: impl FnOnce(&mut Config),
         cx: &mut Context<Self>,
     ) -> Result<Arc<Config>, ConfigError> {
-        update(mutate).inspect(|config| cx.emit(ConfigEvent::Changed(config.clone())))
+        update(mutate)
+            .inspect(|config| cx.emit(ConfigEvent::Changed(config.clone())))
+            .inspect_err(|err| tracing::error!("Error updating config: {err}"))
     }
 }
 
