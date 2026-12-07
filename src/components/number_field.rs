@@ -35,8 +35,12 @@ impl<T: Display + FromStr + 'static + Debug> InputField<T> {
                 .default_value(initial_value.to_string())
         });
         let subscription = cx.subscribe(&state, move |this, state, event, cx| {
-            let value = match state.read(cx).value().parse() {
-                Ok(value) => value,
+            let field_value = state.read(cx).value();
+            if field_value.is_empty() {
+                return;
+            }
+            let value_parsed = match state.read(cx).value().parse() {
+                Ok(parsed) => parsed,
                 err => {
                     tracing::warn!(
                         "InputField input could not be converted to required type: {err:?}"
@@ -46,7 +50,7 @@ impl<T: Display + FromStr + 'static + Debug> InputField<T> {
             };
             match event {
                 InputEvent::Change | InputEvent::PressEnter { .. } => {
-                    on_change(this, &value, state, cx);
+                    on_change(this, &value_parsed, state, cx);
                 }
                 _ => {}
             }
