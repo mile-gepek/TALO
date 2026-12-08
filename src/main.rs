@@ -52,8 +52,11 @@ impl Args {
 
 #[derive(Copy, Clone, Subcommand, Debug, Serialize, Deserialize)]
 pub enum CliCommand {
+    /// Quit the primary instance
     Quit,
+    /// Open the settings screen, or focus if already opened
     Settings,
+    /// Reload the config
     ReloadConfig,
     #[command(flatten)]
     BreakServiceCommand(BreakServiceCommand),
@@ -61,7 +64,9 @@ pub enum CliCommand {
 
 #[derive(Copy, Clone, Subcommand, Debug, Serialize, Deserialize)]
 pub enum BreakServiceCommand {
+    /// Pause the break system
     Pause,
+    /// Resume the break system
     Resume,
     /// Run a break manually
     RunBreak {
