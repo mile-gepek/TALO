@@ -161,10 +161,10 @@ impl Config {
         Ok(())
     }
 
-    pub fn reload() -> Result<(), ConfigError> {
-        let config = Self::read()?;
-        CONFIG.store(Arc::new(config));
-        Ok(())
+    pub fn reload() -> Result<Arc<Self>, ConfigError> {
+        let config = Arc::new(Self::read()?);
+        CONFIG.store(config.clone());
+        Ok(config)
     }
 }
 
@@ -196,8 +196,8 @@ pub fn load_config_or_default() -> Config {
 }
 
 pub enum ConfigEvent {
-    /// Emitted when the settings UI changes a field.
-    Changed(Arc<Config>),
+    /// Emitted when the settings UI changes a field, or on config reload.
+    Changed(Arc<Config>), // Maybe split reloads into a separate event
 }
 
 pub struct ConfigService;
@@ -213,6 +213,12 @@ impl ConfigService {
         update(mutate)
             .inspect(|config| cx.emit(ConfigEvent::Changed(config.clone())))
             .inspect_err(|err| tracing::error!("Error updating config: {err}"))
+    }
+
+    pub fn reload(&self, cx: &mut Context<Self>) -> Result<Arc<Config>, ConfigError> {
+        Config::reload()
+            .inspect(|config| cx.emit(ConfigEvent::Changed(config.clone())))
+            .inspect_err(|err| tracing::error!("Error reloading config: {err}"))
     }
 }
 

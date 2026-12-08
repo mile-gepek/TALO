@@ -97,7 +97,11 @@ impl TaloInner {
                     settings_global.open_or_focus(cx, self.config_service.downgrade())
                 });
             }
-            command => todo!("Implement {command:?} handling"),
+            CliCommand::ReloadConfig => {
+                _ = self
+                    .config_service
+                    .update(cx, |config_service, cx| config_service.reload(cx));
+            }
         }
     }
 }
