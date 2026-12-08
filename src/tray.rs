@@ -3,7 +3,7 @@ use std::{
     time::Duration,
 };
 
-use crate::{BreakServiceCommand, BreakType, CliCommand};
+use crate::{BreakServiceCommand, BreakType, CliCommand, breaks::ActiveStateChangeSource};
 
 use gpui_kit::{App, AppContext, Entity, EventEmitter, Task};
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
@@ -24,7 +24,7 @@ const ID_QUIT: &str = "quit";
 /// Message sent TO the tray handler, to update the menu.
 #[derive(Copy, Clone, Debug)]
 pub enum TrayMessage {
-    Paused,
+    Paused(ActiveStateChangeSource),
     Resumed,
     Scheduled(chrono::NaiveTime, BreakType),
     BreakFinished,
@@ -81,11 +81,15 @@ fn create_tray(initial_running: bool) -> Sender<Vec<TrayMessage>> {
 
                 for message in messages {
                     match message {
-                        TrayMessage::Paused => {
+                        TrayMessage::Paused(pause_source) => {
                             pause_item.set_enabled(false);
                             resume_item.set_enabled(true);
 
-                            status_item.set_text("Idle")
+                            let status_text = match pause_source {
+                                ActiveStateChangeSource::User => "Paused manually",
+                                ActiveStateChangeSource::Winwatch => "Paused by window watcher",
+                            };
+                            status_item.set_text(status_text)
                         }
                         TrayMessage::Resumed => {
                             pause_item.set_enabled(true);

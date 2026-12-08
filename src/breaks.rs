@@ -390,7 +390,7 @@ impl BreakServiceState {
 
         tracing::debug!("Pausing (source: {source:?})");
         self.active_state = ActiveState::Paused(Instant::now(), source);
-        Some(TrayMessage::Paused)
+        Some(TrayMessage::Paused(source))
     }
 
     fn resume(&mut self, resume_source: ActiveStateChangeSource) -> Vec<TrayMessage> {
@@ -408,8 +408,8 @@ impl BreakServiceState {
         self.active_state = ActiveState::Running;
 
         let mut messages = Vec::with_capacity(2);
-
         messages.push(TrayMessage::Resumed);
+
         let Some(BreakKind::Scheduled(scheduled_break)) = self.break_state.as_ref() else {
             messages.extend(self.schedule_new());
             return messages;
@@ -510,7 +510,7 @@ impl BreakService {
                         .schedule_new()
                         .expect("No running break on startup, so this is always Some")
                 } else {
-                    TrayMessage::Paused
+                    TrayMessage::Paused(ActiveStateChangeSource::User)
                 };
                 if service
                     .update(cx, |_, cx| cx.emit(vec![tray_message]))
