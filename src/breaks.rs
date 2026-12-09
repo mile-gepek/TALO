@@ -25,7 +25,7 @@ struct BreakView {
     started_at: Instant,
     break_duration: Option<Duration>,
     break_text: SharedString,
-    /// A task for the break to tick the shown timer and progress bar
+    /// Notifies the UI every second to update the timer
     _ticker: Task<()>,
 }
 
